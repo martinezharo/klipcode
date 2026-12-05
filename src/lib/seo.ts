@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { localeHref, type Locale } from "@/lib/locale";
 
-export const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://klipcode.com";
+export const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://klipcode.4oli.com";
 
 /**
  * Builds canonical/hreflang + Open Graph/Twitter metadata for a single page.

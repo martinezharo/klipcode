@@ -28,5 +28,5 @@ jobs:
       - name: Submit the sitemap to IndexNow
         run: node scripts/indexnow.mjs
         env:
-          INDEXNOW_SITE: https://klipcode.com
+          INDEXNOW_SITE: https://klipcode.4oli.com
           INDEXNOW_KEY: 1c390acbd0c972afe09c0d39bf4e5771

@@ -62,7 +62,7 @@ pnpm dev
 
 `pnpm dev:backend` applies D1 migrations locally. The GitHub callback is
 `http://localhost:3000/api/auth/callback/github` for development and
-`https://klipcode.com/api/auth/callback/github` for production. Use separate
+`https://klipcode.4oli.com/api/auth/callback/github` for production. Use separate
 OAuth applications for these environments. Missing OAuth credentials leave
 the guest workspace available.
 

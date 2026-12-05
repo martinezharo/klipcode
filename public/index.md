@@ -20,7 +20,7 @@ KlipCode is relevant for developers who want a lightweight snippet library with 
 
 ## Official links
 
-- [Open KlipCode](https://klipcode.com/)
-- [Spanish product page](https://klipcode.com/es)
+- [Open KlipCode](https://klipcode.4oli.com/)
+- [Spanish product page](https://klipcode.4oli.com/es)
 - [Source code and technical README](https://github.com/martinezharo/klipcode)
-- [Public sitemap](https://klipcode.com/sitemap.xml)
+- [Public sitemap](https://klipcode.4oli.com/sitemap.xml)

@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://klipcode.com";
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://klipcode.4oli.com";
 
 export default function robots(): MetadataRoute.Robots {
   return {

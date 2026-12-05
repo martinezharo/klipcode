@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import { localeHref } from "@/lib/locale";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://klipcode.com";
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://klipcode.4oli.com";
 
 const url = (path: string) => `${siteUrl}${path}`;
 
