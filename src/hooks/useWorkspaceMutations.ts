@@ -12,6 +12,7 @@ import {
   truncateCodeForTitlePrompt,
 } from "@/lib/utils";
 import { DEBOUNCE_MS } from "@/lib/constants/timing";
+import { track } from "@/lib/telemetry";
 import type { Dictionary } from "@/i18n";
 
 /** One trash operation, as recorded for undo (Ctrl/⌘+Z): exactly the record ids
@@ -147,6 +148,7 @@ export function useWorkspaceMutations({
       patchSnippetInCache(snippetId, { title, updatedAt, dirty: true });
       setTitleGenerating(snippetId, false);
       syncAfterMutation(snippetId);
+      track("ai_title");
       return;
     }
     // The user renamed it (or trashed it) while we were generating — their title
@@ -194,6 +196,7 @@ export function useWorkspaceMutations({
     setSnippetStatus(snippetId, "editing");
     refreshWorkspace();
     syncAfterMutation(snippetId);
+    track("snippet_created", { detail: language });
 
     // No code means nothing to name the snippet after — leave it "Untitled"
     // until the user writes something.
@@ -388,7 +391,9 @@ export function useWorkspaceMutations({
     const segments = splitWorkspacePath(name);
     if (segments.length === 0) return;
     const timestamp = new Date().toISOString();
-    await ensureFolderPath(segments, parentId ?? null, timestamp);
+    const folderId = await ensureFolderPath(segments, parentId ?? null, timestamp);
+    // Counted once per action, and only when the path didn't already exist.
+    if (folderId && !folders.some((folder) => folder.id === folderId)) track("folder_created");
     refreshWorkspace();
     if (user && cloudConfigured) scheduleCloudSync();
   }
@@ -799,6 +804,9 @@ export function useWorkspaceMutations({
             dirty: true,
             lastSyncedAt: null,
           });
+          // Only snippets duplicated one by one; a duplicated folder's contents
+          // would flood the counts with one action.
+          track("snippet_created", { detail: snippet.language });
         }
       } else {
         const folder = liveFolders.find((candidate) => candidate.id === item.id);

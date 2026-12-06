@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { COPY_FEEDBACK_MS } from "@/lib/constants/timing";
-import { copyTextToClipboard } from "@/lib/utils";
+import type { SnippetRecord } from "@/lib/types";
+import { copySnippetCode, copyTextToClipboard } from "@/lib/utils";
 
 /**
  * Copy to the clipboard and hold a "copied" flag for {@link COPY_FEEDBACK_MS}.
@@ -29,8 +30,8 @@ export function useCopyFeedback() {
     [],
   );
 
-  const copy = useCallback(async (text: string): Promise<boolean> => {
-    if (!(await copyTextToClipboard(text))) {
+  const confirm = useCallback(async (copying: Promise<boolean>): Promise<boolean> => {
+    if (!(await copying)) {
       setCopied(false);
       return false;
     }
@@ -41,5 +42,12 @@ export function useCopyFeedback() {
     return true;
   }, []);
 
-  return { copied, copy };
+  const copy = useCallback((text: string) => confirm(copyTextToClipboard(text)), [confirm]);
+  /** Copy a snippet's code (counted in telemetry, see {@link copySnippetCode}). */
+  const copySnippet = useCallback(
+    (snippet: Pick<SnippetRecord, "code" | "language">) => confirm(copySnippetCode(snippet)),
+    [confirm],
+  );
+
+  return { copied, copy, copySnippet };
 }

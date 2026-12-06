@@ -217,7 +217,7 @@ describe("database authentication", () => {
       AUTH_GITHUB_ID: "id",
       AUTH_GITHUB_SECRET: "secret",
     } as CloudflareEnv;
-    const adapter = authConfig(env, "https://klipcode.com").adapter!;
+    const adapter = authConfig(env, new Request("https://klipcode.com")).adapter!;
     await adapter.linkAccount!({
       provider: "github",
       providerAccountId: "123",

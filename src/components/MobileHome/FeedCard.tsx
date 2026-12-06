@@ -59,7 +59,7 @@ export function FeedCard({
   onSubmitRename: (value: string) => void;
   onCancelRename: () => void;
 }) {
-  const { copied, copy: copyToClipboard } = useCopyFeedback();
+  const { copied, copySnippet } = useCopyFeedback();
   // Off while renaming: holding inside the field has to select text.
   const longPress = useLongPress(onOpenMenu, { enabled: !isRenaming });
   const isGeneratingTitle = useIsGeneratingTitle(snippet.id);
@@ -153,7 +153,7 @@ export function FeedCard({
         </button>
         <button
           type="button"
-          onClick={() => void copyToClipboard(snippet.code)}
+          onClick={() => void copySnippet(snippet)}
           aria-label={copy.contextMenu.copyContent}
           className={cn(
             "flex h-8 w-8 items-center justify-center rounded-lg",

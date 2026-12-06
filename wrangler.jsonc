@@ -45,6 +45,14 @@
     "binding": "AI",
     "remote": true,
   },
+  // Anonymous product telemetry (visits, sources, core actions). One data
+  // point per event; see src/server/telemetry.ts for the layout.
+  "analytics_engine_datasets": [
+    {
+      "binding": "TELEMETRY",
+      "dataset": "klipcode_events",
+    },
+  ],
   "observability": {
     "enabled": true,
   },

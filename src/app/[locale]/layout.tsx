@@ -1,6 +1,7 @@
 import { Geist, Geist_Mono } from "next/font/google";
 import { CloudClientProvider } from "@/components/CloudClientProvider";
 import { ServiceWorkerRegistration } from "@/components/ServiceWorkerRegistration";
+import { Telemetry } from "@/components/Telemetry";
 import { ASIDE_WIDTH_INIT_SCRIPT } from "@/lib/asideWidth";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
@@ -50,6 +51,7 @@ export default async function LocaleLayout({
         <script dangerouslySetInnerHTML={{ __html: ASIDE_WIDTH_INIT_SCRIPT }} />
         <CloudClientProvider>{children}</CloudClientProvider>
         <ServiceWorkerRegistration />
+        <Telemetry />
       </body>
     </html>
   );

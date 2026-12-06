@@ -7,6 +7,8 @@ import {
   normalizeTitleExtension,
   type LanguageId,
 } from "@/lib/constants/languages";
+import { track } from "@/lib/telemetry";
+import type { SnippetRecord } from "@/lib/types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -24,6 +26,15 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** Copy a snippet's code; a successful copy counts as `snippet_copied`. */
+export async function copySnippetCode(
+  snippet: Pick<SnippetRecord, "code" | "language">,
+): Promise<boolean> {
+  const copied = await copyTextToClipboard(snippet.code ?? "");
+  if (copied) track("snippet_copied", { detail: snippet.language });
+  return copied;
 }
 
 /** Split a VS Code-style "/"-separated path into trimmed, non-empty segments. */

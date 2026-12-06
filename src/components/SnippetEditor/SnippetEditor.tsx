@@ -156,7 +156,7 @@ export function SnippetEditor({
 
   // Local state — initialised from snippet once (key={snippet.id} resets on swap)
   const [code, setCode] = useState(snippet.code);
-  const { copied, copy: copyToClipboard } = useCopyFeedback();
+  const { copied, copySnippet } = useCopyFeedback();
   const [formatting, setFormatting] = useState(false);
   // Bumped each time a format attempt fails, driving the shared error toast.
   const [formatErrorNonce, setFormatErrorNonce] = useState(0);
@@ -239,7 +239,7 @@ export function SnippetEditor({
   }
 
   async function handleCopy() {
-    await copyToClipboard(code);
+    await copySnippet({ code, language: snippet.language });
   }
 
   async function handleFormat() {
