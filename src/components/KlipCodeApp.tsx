@@ -12,7 +12,6 @@ import { getDictionary } from "@/i18n";
 import { localeHref, LOCALE_COOKIE, type Locale } from "@/lib/locale";
 import { SPACE_ROOT_ID, TRASH_ROOT_ID } from "@/lib/navigation";
 import { copySnippetCode } from "@/lib/utils";
-import { track } from "@/lib/telemetry";
 import { Spinner } from "@/ui/Spinner";
 
 import { useResponsiveSidebar } from "@/hooks/useResponsiveSidebar";
@@ -22,6 +21,7 @@ import { useWorkspaceMutations } from "@/hooks/useWorkspaceMutations";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { usePreferences } from "@/hooks/usePreferences";
 import { useTheme } from "@/hooks/useTheme";
+import { useTrackOncePerVisit } from "@/hooks/useTrackOncePerVisit";
 
 import { AccountToast } from "@/components/AccountToast/AccountToast";
 import { CopyToast } from "@/components/CopyToast/CopyToast";
@@ -224,9 +224,7 @@ export default function KlipCodeApp({ locale }: { locale: "en" | "es" }) {
   /* ── Derived state & side-effects ─────────────────────────────────────── */
 
   const signedIn = !!auth.user;
-  useEffect(() => {
-    if (auth.authReady) track("app_opened", { detail: signedIn ? "member" : "guest", oncePerVisit: true });
-  }, [auth.authReady, signedIn]);
+  useTrackOncePerVisit("app_opened", signedIn ? "member" : "guest", auth.authReady);
 
   useEffect(() => {
     if (!workspaceQuery.isSuccess || !trashQuery.isSuccess) return;

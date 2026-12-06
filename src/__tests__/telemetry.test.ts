@@ -99,6 +99,8 @@ describe("visit logic", () => {
 
 describe("browser runtime", () => {
   const sent: TelemetryPayload[] = [];
+  // Each reloaded module adds page listeners; remove them so tests stay apart.
+  const listeners: [EventTarget, string, EventListenerOrEventListenerObject, AddEventListenerOptions | boolean | undefined][] = [];
 
   async function load() {
     vi.resetModules();
@@ -118,9 +120,20 @@ describe("browser runtime", () => {
         return true;
       },
     });
+    for (const target of [window, document] as EventTarget[]) {
+      const add = target.addEventListener.bind(target);
+      vi.spyOn(target, "addEventListener").mockImplementation((type, listener, options) => {
+        if (listener) listeners.push([target, type, listener, options]);
+        add(type, listener, options);
+      });
+    }
   });
 
   afterEach(() => {
+    for (const [target, type, listener, options] of listeners.splice(0)) {
+      target.removeEventListener(type, listener, options);
+    }
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -169,6 +182,60 @@ describe("browser runtime", () => {
     ]);
   });
 
+  it("starts a new visit on activity after 30 idle minutes in a visible tab", async () => {
+    const telemetry = await load();
+    telemetry.startTelemetry();
+    vi.setSystemTime(DAY1 + 5 * MINUTE);
+    window.dispatchEvent(new Event("pointerdown"));
+    expect(sent.map((p) => p.e)).toEqual(["visit", "engaged"]);
+
+    // Visible but untouched for 30 minutes: the next activity is a new visit,
+    // and the old one reports its visible time up to its latest activity.
+    vi.setSystemTime(DAY1 + 36 * MINUTE);
+    window.dispatchEvent(new Event("pointerdown"));
+    expect(sent.slice(2)).toEqual([
+      { e: "leave", s: "direct", l: "es", day: 1, sec: 5 * 60 },
+      { e: "visit", s: "direct", l: "es", day: 1, prev: 36 },
+    ]);
+
+    // Its engagement starts over.
+    vi.advanceTimersByTime(30_000);
+    expect(sent.at(-1)).toEqual({ e: "engaged", s: "direct", l: "es", day: 1 });
+  });
+
+  it("does not extend an expired visit when an idle visible tab is hidden", async () => {
+    let visibility: DocumentVisibilityState = "visible";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+    const telemetry = await load();
+    telemetry.startTelemetry();
+
+    vi.setSystemTime(DAY1 + 40 * MINUTE);
+    visibility = "hidden";
+    document.dispatchEvent(new Event("visibilitychange"));
+    vi.setSystemTime(DAY1 + 45 * MINUTE);
+    visibility = "visible";
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    expect(sent).toEqual([
+      { e: "visit", s: "direct", l: "es", day: 1, prev: 0 },
+      { e: "leave", s: "direct", l: "es", day: 1, sec: 0 },
+      { e: "visit", s: "direct", l: "es", day: 1, prev: 45 },
+    ]);
+  });
+
+  it("starts a new visit, with returned on a new day, before an event after 30 idle minutes", async () => {
+    const telemetry = await load();
+    const starts = vi.fn();
+    telemetry.onVisitStart(starts);
+    telemetry.track("app_opened", { detail: "guest", oncePerVisit: true });
+
+    vi.setSystemTime(DAY1 + 13 * HOUR);
+    telemetry.track("app_opened", { detail: "guest", oncePerVisit: true });
+    expect(sent.map((p) => p.e)).toEqual(["visit", "app_opened", "visit", "returned", "app_opened"]);
+    expect(sent.at(-2)).toEqual({ e: "returned", s: "direct", l: "es", day: 2, first: 13 });
+    expect(starts).toHaveBeenCalledTimes(2);
+  });
+
   it("still sends with day 0 when storage is blocked", async () => {
     const blocked = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("blocked");
@@ -180,6 +247,5 @@ describe("browser runtime", () => {
     expect(() => telemetry.startTelemetry()).not.toThrow();
     expect(sent[0]).toMatchObject({ e: "visit", day: 0, prev: 0 });
     blocked.mockRestore();
-    vi.restoreAllMocks();
   });
 });

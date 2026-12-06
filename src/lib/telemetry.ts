@@ -236,6 +236,21 @@ let started = false;
 /** This page's copy of the visit, kept in memory when sessionStorage is blocked. */
 let visit: VisitState | null = null;
 let lastActivitySaved = 0;
+const visitStartListeners = new Set<() => void>();
+/** Starts a new visit when this page's one has been idle for 30 minutes; set by `watchPage`. */
+let renewIdleVisit: (now: number) => void = () => {};
+
+/**
+ * Call `listener` whenever this page starts another visit (after an idle or
+ * background stretch of 30 minutes), so once-per-visit events can be re-sent.
+ * Returns the unsubscribe function.
+ */
+export function onVisitStart(listener: () => void): () => void {
+  visitStartListeners.add(listener);
+  return () => {
+    visitStartListeners.delete(listener);
+  };
+}
 
 function saveVisit(next: VisitState) {
   visit = next;
@@ -278,6 +293,7 @@ function beginVisit(now: number, source: string) {
   writeState(start.state);
   send(payload("visit", { prev: start.sincePrevious }));
   if (start.returned) send(payload("returned", { first: start.sinceFirst }));
+  for (const listener of visitStartListeners) guard(listener)();
 }
 
 /**
@@ -327,33 +343,54 @@ function watchPage() {
     engagedTimer = setTimeout(guard(checkEngaged), Math.max(0, ENGAGED_AFTER_MS - visibleMs()));
   };
 
+  /** Report the current visible stretch, up to `end`, as a `leave`. */
+  const endStretch = (end: number) => {
+    const stretchMs = Math.max(0, end - visibleSince);
+    earlierVisibleMs += stretchMs;
+    visibleSince = 0;
+    clearTimeout(engagedTimer);
+    send(payload("leave", { sec: Math.round(stretchMs / 1000) }));
+  };
+
+  // A tab idle (visible or in the background) for 30 minutes or more starts a
+  // new visit on its next activity, event or return, like a page loaded after
+  // the same idle time. It has no referrer.
+  renewIdleVisit = (now) => {
+    if (isContinuingVisit(visit, now)) return;
+    const visible = !!visibleSince;
+    // The idle visit ended with its latest activity.
+    if (visible && visit && visit.at > visibleSince) endStretch(visit.at);
+    earlierVisibleMs = 0;
+    interacted = false;
+    beginVisit(now, "direct");
+    if (visible) {
+      visibleSince = now;
+      scheduleEngaged();
+    }
+  };
+
   const onActivity = () => {
+    const now = Date.now();
+    renewIdleVisit(now);
     interacted = true;
-    touchVisit(Date.now());
+    touchVisit(now);
     checkEngaged();
   };
 
   const onHidden = () => {
     if (!visibleSince) return;
     const now = Date.now();
-    const stretchMs = now - visibleSince;
-    earlierVisibleMs += stretchMs;
-    visibleSince = 0;
-    clearTimeout(engagedTimer);
+    // Hiding is no activity: an expired visit stays expired and its visible
+    // time ends with its latest activity.
+    if (!isContinuingVisit(visit, now)) return endStretch(Math.max(visibleSince, visit?.at ?? 0));
     touchVisit(now, true);
-    send(payload("leave", { sec: Math.round(stretchMs / 1000) }));
+    endStretch(now);
   };
 
   const onVisible = () => {
     if (visibleSince) return;
     const now = Date.now();
-    // A tab left in the background for 30 minutes or more comes back as a new
-    // visit, like a page loaded after the same idle time. It has no referrer.
-    if (!isContinuingVisit(visit, now)) {
-      earlierVisibleMs = 0;
-      interacted = false;
-      beginVisit(now, "direct");
-    }
+    renewIdleVisit(now);
     visibleSince = now;
     scheduleEngaged();
   };
@@ -391,12 +428,14 @@ export function track(
 ) {
   try {
     startTelemetry();
+    const now = Date.now();
+    renewIdleVisit(now);
     if (!visit) return;
     if (oncePerVisit) {
       if (visit.once?.includes(event)) return;
       saveVisit({ ...visit, once: [...(visit.once ?? []), event] });
     }
-    touchVisit(Date.now(), true);
+    touchVisit(now, true);
     let nth = 0;
     const state = readState();
     if (state) {
