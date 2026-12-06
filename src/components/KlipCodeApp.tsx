@@ -7,6 +7,7 @@ import { ArrowLeft } from "lucide-react";
 
 import { readTrash } from "@/lib/db";
 import { readInitialWorkspace } from "@/lib/seed";
+import { consumeMovedWorkspace } from "@/lib/domainMoveStore";
 import type { ClipboardEntry, SelectedItem, SnippetRecord, WorkspaceSnapshot } from "@/lib/types";
 import { getDictionary } from "@/i18n";
 import { localeHref, LOCALE_COOKIE, type Locale } from "@/lib/locale";
@@ -176,7 +177,10 @@ export default function KlipCodeApp({ locale }: { locale: "en" | "es" }) {
 
   const workspaceQuery = useQuery({
     queryKey: ["workspace", auth.user?.id ?? "guest"],
-    queryFn: () => readInitialWorkspace(copy, auth.user?.id ?? null),
+    queryFn: async () => {
+      await consumeMovedWorkspace();
+      return readInitialWorkspace(copy, auth.user?.id ?? null);
+    },
     enabled: auth.authReady,
   });
 

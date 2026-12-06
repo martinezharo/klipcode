@@ -31,4 +31,24 @@ describe("locale middleware", () => {
     expect(response.status).toBe(308);
     expect(response.headers.get("location")).toBe("http://example.test/app");
   });
+
+  it("sends a first-time app visit on the canonical host to collect legacy data", () => {
+    const response = middleware(new NextRequest("https://klipcode.4oli.com/app"));
+
+    expect(response.status).toBe(307);
+    const location = new URL(response.headers.get("location")!);
+    expect(location.origin).toBe("https://klipcode.com");
+    expect(location.pathname).toBe("/move");
+    const nonce = response.cookies.get("klipcode-move")?.value;
+    expect(nonce).toBeTruthy();
+    expect(location.searchParams.get("to")).toBe(`https://klipcode.4oli.com/app?moved=${nonce}`);
+  });
+
+  it("does not collect again once the browser has the move cookie", () => {
+    const response = middleware(
+      new NextRequest("https://klipcode.4oli.com/app", { headers: { cookie: "klipcode-move=done" } }),
+    );
+
+    expect(response.headers.get("location")).toBeNull();
+  });
 });

@@ -1,10 +1,11 @@
 import { db, readWorkspace } from "@/lib/db";
 import { newId } from "@/lib/crypto";
 import { cloud } from "@/lib/cloud";
-import type { WorkspaceSnapshot } from "@/lib/types";
-import type { Dictionary } from "@/i18n";
+import type { FolderRecord, SnippetRecord, WorkspaceSnapshot } from "@/lib/types";
+import { getDictionary, type Dictionary } from "@/i18n";
+import { LOCALES } from "@/lib/locale";
 
-const SEEDED_KEY = "klipcode.seeded";
+export const SEEDED_KEY = "klipcode.seeded";
 
 /**
  * Whether the user already has a workspace — locally (IndexedDB) or in the cloud
@@ -89,6 +90,33 @@ export async function seedWelcomeContent(copy: Dictionary): Promise<boolean> {
   });
 
   return true;
+}
+
+const seedCopies = LOCALES.map((locale) => getDictionary(locale).seed);
+
+/** Local-only and never touched since it was written. */
+function isUntouched(record: FolderRecord | SnippetRecord): boolean {
+  return (
+    record.ownerId === null &&
+    record.lastSyncedAt === null &&
+    record.deletedAt === null &&
+    record.createdAt === record.updatedAt
+  );
+}
+
+/** Whether a folder is the welcome folder exactly as seeded, in any locale. */
+export function isPristineSeedFolder(folder: FolderRecord): boolean {
+  return isUntouched(folder) && seedCopies.some((seed) => seed.folderName === folder.name);
+}
+
+/** Whether a snippet is the welcome snippet exactly as seeded, in any locale. */
+export function isPristineSeedSnippet(snippet: SnippetRecord): boolean {
+  return (
+    isUntouched(snippet) &&
+    seedCopies.some(
+      (seed) => seed.snippetName === snippet.title && seed.snippetContent === snippet.code,
+    )
+  );
 }
 
 /**

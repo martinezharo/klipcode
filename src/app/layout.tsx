@@ -1,8 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./pwa.css";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://klipcode.4oli.com";
+import { siteUrl } from "@/lib/site";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

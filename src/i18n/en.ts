@@ -522,6 +522,14 @@ export const en = {
     description: "The page you're looking for doesn't exist or has been moved.",
     backHome: "Back to home",
   },
+  domainMove: {
+    moving: "Moving your snippets to KlipCode's new address…",
+    tooLargeTitle: "Your library is too large to move automatically",
+    tooLargeDescription:
+      "Download a backup of your snippets, then continue to KlipCode's new address. Your snippets also stay saved in this browser.",
+    download: "Download backup",
+    continue: "Continue",
+  },
   meta: {
     home: {
       title: "KlipCode — Cloud Code Snippet Manager",

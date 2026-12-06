@@ -516,6 +516,14 @@ export const es = {
     description: "La página que buscas no existe o ha sido movida.",
     backHome: "Volver al inicio",
   },
+  domainMove: {
+    moving: "Llevando tus snippets a la nueva dirección de KlipCode…",
+    tooLargeTitle: "Tu biblioteca es demasiado grande para moverla automáticamente",
+    tooLargeDescription:
+      "Descarga una copia de tus snippets y continúa a la nueva dirección de KlipCode. Tus snippets también siguen guardados en este navegador.",
+    download: "Descargar copia",
+    continue: "Continuar",
+  },
   meta: {
     home: {
       title: "KlipCode — Gestor de Snippets de Código en la Nube",

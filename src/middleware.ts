@@ -1,4 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server";
+import {
+  buildCollectUrl,
+  MOVE_COOKIE,
+  moveCookieOptions,
+  shouldCollectLegacyData,
+} from "@/lib/domainMove";
 import { DEFAULT_LOCALE, isLocale, LOCALE_COOKIE, type Locale } from "@/lib/locale";
 
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 365; // 1 year
@@ -34,6 +40,16 @@ function getPreferredLocale(request: NextRequest): Locale {
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // The first time a browser opens the app, send it to the legacy domain to
+  // pick up the workspace it saved there. See docs/domain-move.md.
+  if (shouldCollectLegacyData(request.nextUrl, request.cookies.has(MOVE_COOKIE))) {
+    const nonce = crypto.randomUUID();
+    const response = NextResponse.redirect(buildCollectUrl(request.nextUrl, nonce), 307);
+    response.cookies.set(MOVE_COOKIE, nonce, moveCookieOptions);
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  }
 
   // Spanish keeps its prefix. Treat visiting it as an explicit choice.
   if (pathname === "/es" || pathname.startsWith("/es/")) {

@@ -820,7 +820,7 @@ async function claimAnonymousRecords(userId: string): Promise<void> {
  * records; after this has run once, every record carries the current account id
  * and normal per-account isolation applies.
  */
-const LEGACY_ADOPTION_KEY = "klipcode.adoptedLegacyRecords";
+export const LEGACY_ADOPTION_KEY = "klipcode.adoptedLegacyRecords";
 
 async function adoptLegacyRecords(userId: string): Promise<void> {
   if (
