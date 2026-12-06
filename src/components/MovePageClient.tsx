@@ -4,13 +4,12 @@ import { useEffect, useState } from "react";
 import { getDictionary } from "@/i18n";
 import {
   canonicalOrigin,
-  encodeMovePayload,
   isEmptyPayload,
   MAX_MOVE_URL_LENGTH,
   MOVE_FRAGMENT_KEY,
   parseReturnUrl,
 } from "@/lib/domainMove";
-import { collectMovePayload } from "@/lib/domainMoveStore";
+import { collectMovePayload, encodeMovePayload } from "@/lib/domainMoveClient";
 import { localeHref, type Locale } from "@/lib/locale";
 import { Spinner } from "@/ui/Spinner";
 

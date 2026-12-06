@@ -17,9 +17,10 @@ unsynced edits, preferences) stays there unless something carries it across.
    (newer edit wins, untouched welcome content is replaced, preferences only
    fill gaps), clears the URL and sets the cookie to `done`.
 
-The code is in `src/lib/domainMove.ts` (URLs, codec) and
-`src/lib/domainMoveStore.ts` (IndexedDB side). Sessions can't travel: signed-in
-users sign in again, and their unsynced edits upload then.
+The code is in `src/lib/domainMove.ts` (URLs, shared with the middleware) and
+`src/lib/domainMoveClient.ts` (codec and IndexedDB, browser only). Sessions
+can't travel: signed-in users sign in again, and their unsynced edits upload
+then.
 
 ## Cloudflare
 

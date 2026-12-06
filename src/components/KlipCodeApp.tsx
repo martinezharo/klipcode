@@ -7,7 +7,7 @@ import { ArrowLeft } from "lucide-react";
 
 import { readTrash } from "@/lib/db";
 import { readInitialWorkspace } from "@/lib/seed";
-import { consumeMovedWorkspace } from "@/lib/domainMoveStore";
+import { consumeMovedWorkspace } from "@/lib/domainMoveClient";
 import type { ClipboardEntry, SelectedItem, SnippetRecord, WorkspaceSnapshot } from "@/lib/types";
 import { getDictionary } from "@/i18n";
 import { localeHref, LOCALE_COOKIE, type Locale } from "@/lib/locale";

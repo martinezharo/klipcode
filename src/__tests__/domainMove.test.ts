@@ -3,14 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import {
   buildCollectUrl,
-  decodeMovePayload,
-  encodeMovePayload,
   MOVE_PARAM,
   parseReturnUrl,
   shouldCollectLegacyData,
   type MovePayload,
 } from "@/lib/domainMove";
-import { mergeMovePayload } from "@/lib/domainMoveStore";
+import { decodeMovePayload, encodeMovePayload, mergeMovePayload } from "@/lib/domainMoveClient";
 import { en } from "@/i18n/en";
 import type { FolderRecord, SnippetRecord } from "@/lib/types";
 

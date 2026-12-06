@@ -1,6 +1,5 @@
 import { db } from "@/lib/db";
 import {
-  decodeMovePayload,
   MOVE_COOKIE,
   MOVE_DONE,
   MOVE_FRAGMENT_KEY,
@@ -12,11 +11,12 @@ import { PREFERENCES_STORAGE_KEY } from "@/lib/preferences";
 import { isPristineSeedFolder, isPristineSeedSnippet, SEEDED_KEY } from "@/lib/seed";
 import { LEGACY_ADOPTION_KEY } from "@/lib/sync";
 import { THEME_STORAGE_KEY } from "@/lib/theme";
+import type { FolderRecord, SnippetRecord, TombstoneRecord } from "@/lib/types";
 
 /**
- * The IndexedDB side of the domain move (see `@/lib/domainMove`): reading this
- * browser's workspace on the legacy origin, and merging it in on the canonical
- * one.
+ * The browser side of the domain move (see `@/lib/domainMove`): reading this
+ * browser's workspace on the legacy origin, carrying it in the URL, and
+ * merging it in on the canonical one.
  */
 
 /**
@@ -137,4 +137,91 @@ function readCookie(name: string): string | null {
 function writeCookie(name: string, value: string): void {
   const { path, maxAge, sameSite, secure } = moveCookieOptions;
   document.cookie = `${name}=${encodeURIComponent(value)}; path=${path}; max-age=${maxAge}; samesite=${sameSite}${secure ? "; secure" : ""}`;
+}
+
+// ── Codec ────────────────────────────────────────────────────────────────────
+// "1g.<base64url>" holds gzipped JSON; "1r.<base64url>" plain JSON, for
+// browsers without CompressionStream.
+
+export async function encodeMovePayload(payload: MovePayload): Promise<string> {
+  const json = new TextEncoder().encode(JSON.stringify(payload));
+
+  if (typeof CompressionStream === "function") {
+    return `1g.${toBase64Url(await pipe(json, new CompressionStream("gzip")))}`;
+  }
+
+  return `1r.${toBase64Url(json)}`;
+}
+
+/** Decodes a payload, or returns null when it is malformed. Never throws. */
+export async function decodeMovePayload(encoded: string): Promise<MovePayload | null> {
+  try {
+    const [format, data] = encoded.split(".", 2);
+    let bytes = fromBase64Url(data ?? "");
+    if (format === "1g") {
+      bytes = await pipe(bytes, new DecompressionStream("gzip"));
+    } else if (format !== "1r") {
+      return null;
+    }
+
+    return sanitizePayload(JSON.parse(new TextDecoder().decode(bytes)));
+  } catch {
+    return null;
+  }
+}
+
+async function pipe(
+  bytes: Uint8Array,
+  stream: CompressionStream | DecompressionStream,
+): Promise<Uint8Array> {
+  const output = new Blob([bytes as BlobPart]).stream().pipeThrough(stream);
+  return new Uint8Array(await new Response(output).arrayBuffer());
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64Url(text: string): Uint8Array {
+  const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function records<T>(value: unknown, isValid: (item: Record<string, unknown>) => boolean): T[] {
+  return Array.isArray(value) ? (value.filter((item) => isObject(item) && isValid(item)) as T[]) : [];
+}
+
+const hasIdAndUpdatedAt = (item: Record<string, unknown>) =>
+  typeof item.id === "string" && typeof item.updatedAt === "string";
+
+function sanitizePayload(value: unknown): MovePayload | null {
+  if (!isObject(value)) return null;
+
+  const storage: Record<string, string> = {};
+  if (isObject(value.storage)) {
+    for (const [key, item] of Object.entries(value.storage)) {
+      if (typeof item === "string") storage[key] = item;
+    }
+  }
+
+  return {
+    folders: records<FolderRecord>(value.folders, hasIdAndUpdatedAt),
+    snippets: records<SnippetRecord>(value.snippets, hasIdAndUpdatedAt),
+    tombstones: records<TombstoneRecord>(
+      value.tombstones,
+      (item) => typeof item.id === "string" && typeof item.ownerId === "string",
+    ),
+    storage,
+  };
 }
