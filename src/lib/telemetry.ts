@@ -81,6 +81,8 @@ export interface BrowserState {
 /** `sessionStorage[klipcode.telemetry.visit]` */
 export interface VisitState {
   source: string;
+  /** When the visit started (ms); tells one visit from another. */
+  start: number;
   /** Latest activity (ms); decides whether the next page starts a new visit. */
   at: number;
   engaged: boolean;
@@ -207,7 +209,7 @@ function isBrowserState(value: unknown): value is BrowserState {
 
 function isVisitState(value: unknown): value is VisitState {
   const v = value as VisitState | null;
-  return !!v && typeof v.source === "string" && typeof v.at === "number";
+  return !!v && typeof v.source === "string" && typeof v.start === "number" && typeof v.at === "number";
 }
 
 /* ── Browser runtime ────────────────────────────────────────────────────── */
@@ -250,8 +252,12 @@ function writeState(state: BrowserState) {
 }
 
 let started = false;
-/** This page's copy of the visit, kept in memory when sessionStorage is blocked. */
+/**
+ * This page's copy of the visit. Its `at` is always the latest activity; only
+ * the sessionStorage copy is throttled. Kept in memory when storage is blocked.
+ */
 let visit: VisitState | null = null;
+/** When `at` was last written to sessionStorage. */
 let lastActivitySaved = 0;
 const visitStartListeners = new Set<() => void>();
 /** Starts a new visit when this page's one has been idle for 30 minutes; set by `watchPage`. */
@@ -275,18 +281,11 @@ function saveVisit(next: VisitState) {
   writeJson("sessionStorage", VISIT_KEY, next);
 }
 
-/** Adopt the tab's stored visit: another page of this tab may have moved it on. */
-function reloadVisit() {
-  const stored = readJson("sessionStorage", VISIT_KEY);
-  if (!isVisitState(stored)) return;
-  visit = stored;
-  lastActivitySaved = stored.at;
-}
-
-/** Refresh the visit's latest activity (throttled unless `force`). */
+/** Record activity now; the stored copy is refreshed at most once a minute unless `force`. */
 function touchVisit(now: number, force = false) {
-  if (!visit || (!force && now - lastActivitySaved < ACTIVITY_THROTTLE_MS)) return;
-  saveVisit({ ...visit, at: now });
+  if (!visit) return;
+  visit = { ...visit, at: Math.max(visit.at, now) };
+  if (force || now - lastActivitySaved >= ACTIVITY_THROTTLE_MS) saveVisit(visit);
 }
 
 function send(payload: TelemetryPayload) {
@@ -311,7 +310,7 @@ function payload(e: ClientEvent, fields: Partial<TelemetryPayload> = {}): Teleme
 
 /** Start a new visit: count it and send `visit` (and `returned` on a new day). */
 function beginVisit(now: number, source: string) {
-  saveVisit({ source, at: now, engaged: false });
+  saveVisit({ source, start: now, at: now, engaged: false });
   // With storage blocked this reads as a first visit and the write is lost, so
   // the visit still goes out, with day 0 and sincePrevious 0.
   const start = startVisitState(readState(), now);
@@ -377,24 +376,46 @@ function watchPage() {
     send(payload("leave", { sec: Math.round(stretchMs / 1000) }));
   };
 
+  /**
+   * Move this page to another visit (`enter` sets it): the current one's
+   * visible time ends with its latest activity, and engagement starts over.
+   */
+  const switchVisit = (now: number, enter: () => void) => {
+    const visible = !!visibleSince;
+    if (visible && visit && visit.at > visibleSince) endStretch(visit.at);
+    earlierVisibleMs = 0;
+    interacted = false;
+    enter();
+    if (visible) {
+      visibleSince = now;
+      scheduleEngaged();
+    }
+  };
+
+  /**
+   * Catch up with the tab's stored visit, which another page of this tab may
+   * have moved on (e.g. while this one sat in the back/forward cache). The
+   * same visit keeps the newest activity; a different one starts engagement
+   * over.
+   */
+  const reloadVisit = (now: number) => {
+    const stored = readJson("sessionStorage", VISIT_KEY);
+    if (!isVisitState(stored)) return;
+    const adopt = (next: VisitState) => {
+      visit = next;
+      lastActivitySaved = stored.at;
+    };
+    if (visit?.start === stored.start) adopt({ ...stored, at: Math.max(visit.at, stored.at) });
+    else if (!visit || stored.start > visit.start) switchVisit(now, () => adopt(stored));
+  };
+
   // A tab idle (visible or in the background) for 30 minutes or more starts a
   // new visit on its next activity, event or return, like a page loaded after
   // the same idle time. It has no referrer.
   renewIdleVisit = (now) => {
     if (isContinuingVisit(visit, now)) return;
-    // A page restored from the back/forward cache may hold an old copy.
-    reloadVisit();
-    if (isContinuingVisit(visit, now)) return;
-    const visible = !!visibleSince;
-    // The idle visit ended with its latest activity.
-    if (visible && visit && visit.at > visibleSince) endStretch(visit.at);
-    earlierVisibleMs = 0;
-    interacted = false;
-    beginVisit(now, "direct");
-    if (visible) {
-      visibleSince = now;
-      scheduleEngaged();
-    }
+    reloadVisit(now);
+    if (!isContinuingVisit(visit, now)) switchVisit(now, () => beginVisit(now, "direct"));
   };
 
   const onActivity = () => {
@@ -427,7 +448,7 @@ function watchPage() {
   // pages left the visit, or starts a new one if it went stale meanwhile.
   const onPageShow = (event: PageTransitionEvent) => {
     if (!event.persisted) return;
-    reloadVisit();
+    reloadVisit(Date.now());
     renewIdleVisit(Date.now());
     if (document.visibilityState === "visible") onVisible();
   };

@@ -62,7 +62,7 @@ describe("parseSource()", () => {
 
 describe("visit logic", () => {
   it("continues a visit only within 30 minutes of its latest activity", () => {
-    const visit = { source: "direct", at: DAY1, engaged: false };
+    const visit = { source: "direct", start: DAY1, at: DAY1, engaged: false };
     expect(isContinuingVisit(visit, DAY1 + 29 * MINUTE)).toBe(true);
     expect(isContinuingVisit(visit, DAY1 + 30 * MINUTE)).toBe(false);
     expect(isContinuingVisit(null, DAY1)).toBe(false);
@@ -220,6 +220,41 @@ describe("browser runtime", () => {
     expect(sent.at(-1)).toEqual({ e: "engaged", s: "direct", l: "es", day: 1 });
   });
 
+  it("expires visits from the latest activity, not the throttled stored one", async () => {
+    const telemetry = await load();
+    telemetry.startTelemetry();
+    // Within the minute-long write throttle: only memory records it.
+    vi.setSystemTime(DAY1 + 45_000);
+    window.dispatchEvent(new Event("pointerdown"));
+    // 30 min 10 s after the stored activity, but only 29 min 25 s idle.
+    vi.setSystemTime(DAY1 + 30 * MINUTE + 10_000);
+    window.dispatchEvent(new Event("pointerdown"));
+    expect(sent.filter((p) => p.e === "visit")).toHaveLength(1);
+  });
+
+  it("starts engagement over when a restored page adopts the tab's newer visit", async () => {
+    const telemetry = await load();
+    telemetry.startTelemetry();
+    vi.setSystemTime(DAY1 + 10_000);
+    window.dispatchEvent(new Event("pointerdown"));
+    // A minute visible, then the tab moves to another page (a language switch).
+    vi.setSystemTime(DAY1 + MINUTE);
+    window.dispatchEvent(new Event("pagehide"));
+
+    // That page started a new visit after an idle stretch; Back right away.
+    const start = DAY1 + 45 * MINUTE;
+    sessionStorage.setItem("klipcode.telemetry.visit", JSON.stringify({ source: "direct", start, at: start, engaged: false }));
+    vi.setSystemTime(start + 1000);
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    window.dispatchEvent(new Event("pointerdown"));
+    vi.advanceTimersByTime(29_000);
+    expect(sent.map((p) => p.e)).toEqual(["visit", "leave"]);
+
+    // Engaged only after 30 s visible in the new visit.
+    vi.advanceTimersByTime(1000);
+    expect(sent.map((p) => p.e)).toEqual(["visit", "leave", "engaged"]);
+  });
+
   it("does not extend an expired visit when an idle visible tab is hidden", async () => {
     let visibility: DocumentVisibilityState = "visible";
     vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
@@ -249,7 +284,7 @@ describe("browser runtime", () => {
     // Another page of the tab kept the visit going and sent app_opened.
     sessionStorage.setItem(
       "klipcode.telemetry.visit",
-      JSON.stringify({ source: "direct", at: DAY1 + 40 * MINUTE, engaged: true, once: ["app_opened"] }),
+      JSON.stringify({ source: "direct", start: DAY1, at: DAY1 + 40 * MINUTE, engaged: true, once: ["app_opened"] }),
     );
     vi.setSystemTime(DAY1 + 45 * MINUTE);
     restore();
