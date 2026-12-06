@@ -37,9 +37,26 @@ describe("parseSource()", () => {
     expect(parseSource(`https://${own}/`, "not a url", own)).toBe("direct");
   });
 
-  it("keeps sources to [a-z0-9.-] and 64 characters", () => {
+  it("keeps sources to [a-z0-9.-]", () => {
     expect(parseSource(`https://${own}/?utm_source=My%20Blog!`, "", own)).toBe("my-blog");
-    expect(parseSource(`https://${own}/?utm_source=${"a".repeat(80)}`, "", own)).toHaveLength(64);
+    expect(parseSource(`https://${own}/?utm_source=spring-2026.promo`, "", own)).toBe("spring-2026.promo");
+  });
+
+  it("drops a utm_source that could identify a recipient, falling back to the referrer", () => {
+    const referrer = "https://mail.google.com/";
+    for (const utm of [
+      "jane.doe%40example.com",
+      "jane%40",
+      "a".repeat(41),
+      "u-8f3a9c2e7b41",
+      "recipient-550e8400-e29b-41d4-a716-446655440000",
+      "abcdef123456",
+    ]) {
+      expect(parseSource(`https://${own}/?utm_source=${utm}`, referrer, own), utm).toBe("mail.google.com");
+      expect(parseSource(`https://${own}/?utm_source=${utm}`, "", own), utm).toBe("direct");
+    }
+    expect(parseSource(`https://${own}/?utm_source=${"a".repeat(40)}`, "", own)).toHaveLength(40);
+    expect(parseSource(`https://${own}/?utm_source=producthunt`, "", own)).toBe("producthunt");
   });
 });
 
@@ -221,6 +238,29 @@ describe("browser runtime", () => {
       { e: "leave", s: "direct", l: "es", day: 1, sec: 0 },
       { e: "visit", s: "direct", l: "es", day: 1, prev: 45 },
     ]);
+  });
+
+  it("picks up the tab's visit when a page is restored from the back/forward cache", async () => {
+    const telemetry = await load();
+    telemetry.startTelemetry();
+    window.dispatchEvent(new Event("pagehide"));
+    const restore = () => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+
+    // Another page of the tab kept the visit going and sent app_opened.
+    sessionStorage.setItem(
+      "klipcode.telemetry.visit",
+      JSON.stringify({ source: "direct", at: DAY1 + 40 * MINUTE, engaged: true, once: ["app_opened"] }),
+    );
+    vi.setSystemTime(DAY1 + 45 * MINUTE);
+    restore();
+    telemetry.track("app_opened", { oncePerVisit: true });
+    expect(sent.map((p) => p.e)).toEqual(["visit", "leave"]);
+
+    // Restored again after 30 idle minutes: a new visit.
+    window.dispatchEvent(new Event("pagehide"));
+    vi.setSystemTime(DAY1 + 80 * MINUTE);
+    restore();
+    expect(sent.map((p) => p.e)).toEqual(["visit", "leave", "leave", "visit"]);
   });
 
   it("starts a new visit, with returned on a new day, before an event after 30 idle minutes", async () => {

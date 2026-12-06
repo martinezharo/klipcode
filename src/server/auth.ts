@@ -21,10 +21,15 @@ export async function hashSessionToken(token: string): Promise<string> {
   ).join("");
 }
 
-/** Browser writes must come from the app's own origin. */
+/**
+ * Browser writes must come from the app's own origin: a matching `Origin`, or
+ * `Sec-Fetch-Site: same-origin` when a browser leaves `Origin` out. Pages
+ * cannot set either header.
+ */
 export function sameOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
-  return origin === new URL(request.url).origin;
+  if (origin) return origin === new URL(request.url).origin;
+  return request.headers.get("sec-fetch-site") === "same-origin";
 }
 
 function adapter(db: D1Database) {

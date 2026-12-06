@@ -20,7 +20,7 @@ function post(body: unknown, headers: Record<string, string> = {}) {
     new Request("https://klipcode.test/api/t", {
       method: "POST",
       body: typeof body === "string" ? body : JSON.stringify(body),
-      headers,
+      headers: { origin: "https://klipcode.test", ...headers },
     }),
   );
 }
@@ -74,6 +74,27 @@ describe("POST /api/t", () => {
     ];
     for (const fields of bad) await post({ e: "visit", s: "direct", l: "en", day: 1, ...fields });
     expect(writeDataPoint).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing for cross-origin requests", async () => {
+    const visit = { e: "visit", s: "direct", l: "en", day: 1 };
+    expect((await post(visit, { origin: "https://evil.example" })).status).toBe(204);
+    expect((await post(visit, { origin: "" })).status).toBe(204);
+    expect((await post(visit, { origin: "", "sec-fetch-site": "cross-site" })).status).toBe(204);
+    expect(writeDataPoint).not.toHaveBeenCalled();
+
+    // A browser that leaves Origin out still marks its own requests.
+    await post(visit, { origin: "", "sec-fetch-site": "same-origin" });
+    expect(writeDataPoint).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects sources that could identify a recipient", async () => {
+    for (const s of ["jane@example.com", "a".repeat(41), "u-8f3a9c2e7b41", "abcdef123456"]) {
+      await post({ e: "visit", s, l: "en", day: 1 });
+    }
+    expect(writeDataPoint).not.toHaveBeenCalled();
+    await post({ e: "visit", s: "spring-2026.promo", l: "en", day: 1 });
+    expect(writeDataPoint).toHaveBeenCalledTimes(1);
   });
 
   it("trims and lowercases source, subject and detail", async () => {

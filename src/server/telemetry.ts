@@ -1,5 +1,5 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { CLIENT_EVENTS, type TelemetryEvent } from "@/lib/telemetry";
+import { CLIENT_EVENTS, isSafeSource, type TelemetryEvent } from "@/lib/telemetry";
 import { readSessionToken } from "./auth";
 
 /**
@@ -80,7 +80,6 @@ export function recordTelemetry(request: Request, event: TelemetryEvent, fields:
 export const MAX_TELEMETRY_BODY_BYTES = 1024;
 const MAX_NUMBER = 100_000;
 const CLIENT_EVENT_SET: ReadonlySet<string> = new Set(CLIENT_EVENTS);
-const SOURCE = /^[a-z0-9.-]{1,64}$/;
 const LANGUAGE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,4})?$/;
 const TOKEN = /^[a-z0-9._-]{0,64}$/;
 
@@ -91,7 +90,7 @@ function clampNumber(value: unknown): number {
 }
 
 /** A trimmed (optionally lowercased) string matching `pattern`; "" when absent, null when invalid. */
-function readString(value: unknown, pattern: RegExp, lowercase: boolean): string | null {
+function readString(value: unknown, pattern: Pick<RegExp, "test">, lowercase: boolean): string | null {
   if (value === undefined || value === null || value === "") return "";
   if (typeof value !== "string") return null;
   const text = lowercase ? value.trim().toLowerCase() : value.trim();
@@ -108,7 +107,7 @@ export function parseTelemetryBody(body: unknown): { event: TelemetryEvent; fiel
   const b = body as Record<string, unknown>;
   if (typeof b.e !== "string" || !CLIENT_EVENT_SET.has(b.e)) return null;
 
-  const source = readString(b.s, SOURCE, true);
+  const source = readString(b.s, { test: isSafeSource }, true);
   const language = readString(b.l, LANGUAGE, false);
   const subject = readString(b.j, TOKEN, true);
   const detail = readString(b.x, TOKEN, true);

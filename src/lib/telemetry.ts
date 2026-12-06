@@ -109,17 +109,34 @@ function cleanHost(host: string): string {
   return cleanToken(host.replace(/^www\./i, ""), /[^a-z0-9.-]+/g);
 }
 
+export const MAX_SOURCE_LENGTH = 40;
+
+/**
+ * Whether a cleaned source looks like a site or campaign name rather than a
+ * personalised identifier (an email, a recipient token): at most 40 of
+ * [a-z0-9.-], and no run of 12+ letters and digits that contains a digit.
+ * The browser and the server apply the same rule.
+ */
+export function isSafeSource(source: string): boolean {
+  return (
+    /^[a-z0-9.-]+$/.test(source) &&
+    source.length <= MAX_SOURCE_LENGTH &&
+    !(source.match(/[a-z0-9]{12,}/g) ?? []).some((run) => /\d/.test(run))
+  );
+}
+
 /**
  * Where a visit came from: the landing URL's `utm_source`, else the referrer's
  * host without `www.` (an `android-app://` referrer gives the package name),
- * else `direct`. The app's own host is never a source.
+ * else `direct`. The app's own host is never a source, and neither is anything
+ * that could identify a recipient (see {@link isSafeSource}).
  */
 export function parseSource(href: string, referrer: string, ownHost: string): string {
   const own = cleanHost(ownHost);
-  const pick = (candidate: string) => (candidate && candidate !== own ? candidate : "");
+  const pick = (candidate: string) => (candidate !== own && isSafeSource(candidate) ? candidate : "");
   try {
     const utm = new URL(href).searchParams.get("utm_source");
-    const source = utm ? pick(cleanHost(utm)) : "";
+    const source = utm && !utm.includes("@") ? pick(cleanHost(utm)) : "";
     if (source) return source;
   } catch {
     // Unparseable landing URL: fall through to the referrer.
@@ -258,6 +275,14 @@ function saveVisit(next: VisitState) {
   writeJson("sessionStorage", VISIT_KEY, next);
 }
 
+/** Adopt the tab's stored visit: another page of this tab may have moved it on. */
+function reloadVisit() {
+  const stored = readJson("sessionStorage", VISIT_KEY);
+  if (!isVisitState(stored)) return;
+  visit = stored;
+  lastActivitySaved = stored.at;
+}
+
 /** Refresh the visit's latest activity (throttled unless `force`). */
 function touchVisit(now: number, force = false) {
   if (!visit || (!force && now - lastActivitySaved < ACTIVITY_THROTTLE_MS)) return;
@@ -357,6 +382,9 @@ function watchPage() {
   // the same idle time. It has no referrer.
   renewIdleVisit = (now) => {
     if (isContinuingVisit(visit, now)) return;
+    // A page restored from the back/forward cache may hold an old copy.
+    reloadVisit();
+    if (isContinuingVisit(visit, now)) return;
     const visible = !!visibleSince;
     // The idle visit ended with its latest activity.
     if (visible && visit && visit.at > visibleSince) endStretch(visit.at);
@@ -395,6 +423,16 @@ function watchPage() {
     scheduleEngaged();
   };
 
+  // A page restored from the back/forward cache picks up where the tab's other
+  // pages left the visit, or starts a new one if it went stale meanwhile.
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (!event.persisted) return;
+    reloadVisit();
+    renewIdleVisit(Date.now());
+    if (document.visibilityState === "visible") onVisible();
+  };
+
+  window.addEventListener("pageshow", (event) => guard(() => onPageShow(event))());
   document.addEventListener(
     "visibilitychange",
     guard(() => (document.visibilityState === "visible" ? onVisible() : onHidden())),
