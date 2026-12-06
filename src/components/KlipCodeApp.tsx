@@ -11,7 +11,8 @@ import type { ClipboardEntry, SelectedItem, SnippetRecord, WorkspaceSnapshot } f
 import { getDictionary } from "@/i18n";
 import { localeHref, LOCALE_COOKIE, type Locale } from "@/lib/locale";
 import { SPACE_ROOT_ID, TRASH_ROOT_ID } from "@/lib/navigation";
-import { copyTextToClipboard } from "@/lib/utils";
+import { copySnippetCode } from "@/lib/utils";
+import { track } from "@/lib/telemetry";
 import { Spinner } from "@/ui/Spinner";
 
 import { useResponsiveSidebar } from "@/hooks/useResponsiveSidebar";
@@ -222,6 +223,11 @@ export default function KlipCodeApp({ locale }: { locale: "en" | "es" }) {
 
   /* ── Derived state & side-effects ─────────────────────────────────────── */
 
+  const signedIn = !!auth.user;
+  useEffect(() => {
+    if (auth.authReady) track("app_opened", { detail: signedIn ? "member" : "guest", oncePerVisit: true });
+  }, [auth.authReady, signedIn]);
+
   useEffect(() => {
     if (!workspaceQuery.isSuccess || !trashQuery.isSuccess) return;
     if (!selectedFolderId || selectedFolderId === SPACE_ROOT_ID || selectedFolderId === TRASH_ROOT_ID) return;
@@ -283,7 +289,7 @@ export default function KlipCodeApp({ locale }: { locale: "en" | "es" }) {
     },
     onCopyCurrent: () => {
       if (!selectedSnippet) return;
-      void copyTextToClipboard(selectedSnippet.code).then((copied) => {
+      void copySnippetCode(selectedSnippet).then((copied) => {
         if (copied) setCopyNonce((n) => n + 1);
       });
     },

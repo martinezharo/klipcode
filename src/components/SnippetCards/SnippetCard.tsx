@@ -5,7 +5,7 @@ import { useState, type MouseEvent } from "react";
 
 import type { Dictionary } from "@/i18n";
 import type { SelectedItem, SnippetRecord } from "@/lib/types";
-import { cn, copyTextToClipboard, getSnippetDisplayName, getSnippetFileName } from "@/lib/utils";
+import { cn, copySnippetCode, getSnippetDisplayName, getSnippetFileName } from "@/lib/utils";
 import { ContextMenu, type ContextMenuGroup } from "@/components/ContextMenu/ContextMenu";
 import { useDragCtx } from "@/components/DragContext";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
@@ -73,7 +73,7 @@ export function SnippetCard({
   onMenuOpen,
   trashActions,
 }: SnippetCardProps) {
-  const { copied, copy: copyToClipboard } = useCopyFeedback();
+  const { copied, copySnippet } = useCopyFeedback();
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
@@ -101,7 +101,7 @@ export function SnippetCard({
             id: "copy-content",
             label: cm.copyContent,
             Icon: Copy,
-            onClick: () => void copyTextToClipboard(snippet.code ?? ""),
+            onClick: () => void copySnippetCode(snippet),
           }],
         },
         { items: [{ id: "restore", label: cm.restore, Icon: RotateCcw, onClick: () => trashActions!.onRestore() }] },
@@ -118,7 +118,7 @@ export function SnippetCard({
               id: "copy-content",
               label: cm.copyContent,
               Icon: Copy,
-              onClick: () => void copyTextToClipboard(snippet.code ?? ""),
+              onClick: () => void copySnippetCode(snippet),
             },
           ],
         },
@@ -179,7 +179,7 @@ export function SnippetCard({
   const handleCopy = async (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     event.stopPropagation();
-    await copyToClipboard(snippet.code);
+    await copySnippet(snippet);
   };
 
   const handleUnpinHome = (event: MouseEvent<HTMLButtonElement>) => {

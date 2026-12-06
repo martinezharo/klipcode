@@ -16,7 +16,7 @@ import type { ContextMenuGroup } from "@/components/ContextMenu/ContextMenu";
 import type { FolderRecord, SnippetRecord, ClipboardEntry, SelectedItem } from "@/lib/types";
 import type { Dictionary } from "@/i18n";
 import { openItemInNewTab } from "@/lib/navigation";
-import { copyTextToClipboard } from "@/lib/utils";
+import { copySnippetCode } from "@/lib/utils";
 import type { MenuTarget } from "./types";
 
 interface UseContextMenuGroupsArgs {
@@ -200,7 +200,7 @@ export function useContextMenuGroups({
               id: "copy-content",
               label: cm.copyContent,
               Icon: Copy,
-              onClick: () => void copyTextToClipboard(snippet.code ?? ""),
+              onClick: () => void copySnippetCode(snippet),
             }],
           },
           {

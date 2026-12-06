@@ -1,0 +1,185 @@
+/** @vitest-environment jsdom */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  countEvent,
+  isContinuingVisit,
+  parseSource,
+  startVisitState,
+  type BrowserState,
+  type TelemetryPayload,
+} from "@/lib/telemetry";
+
+const DAY1 = Date.UTC(2026, 0, 10, 12, 0, 0);
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+describe("parseSource()", () => {
+  const own = "klipcode.4oli.com";
+
+  it("prefers utm_source over the referrer", () => {
+    expect(parseSource(`https://${own}/?utm_source=Newsletter`, "https://www.google.com/", own)).toBe("newsletter");
+  });
+
+  it("uses the referrer host without www.", () => {
+    expect(parseSource(`https://${own}/`, "https://www.reddit.com/r/webdev", own)).toBe("reddit.com");
+    expect(parseSource(`https://${own}/`, "https://news.ycombinator.com/", own)).toBe("news.ycombinator.com");
+  });
+
+  it("gives the package name of an android-app referrer", () => {
+    expect(parseSource(`https://${own}/`, "android-app://com.google.android.gm/", own)).toBe("com.google.android.gm");
+  });
+
+  it("never counts the app's own host and falls back to direct", () => {
+    expect(parseSource(`https://${own}/app`, `https://${own}/`, own)).toBe("direct");
+    expect(parseSource(`https://${own}/?utm_source=${own}`, "", own)).toBe("direct");
+    expect(parseSource(`https://${own}/`, "", own)).toBe("direct");
+    expect(parseSource(`https://${own}/`, "not a url", own)).toBe("direct");
+  });
+
+  it("keeps sources to [a-z0-9.-] and 64 characters", () => {
+    expect(parseSource(`https://${own}/?utm_source=My%20Blog!`, "", own)).toBe("my-blog");
+    expect(parseSource(`https://${own}/?utm_source=${"a".repeat(80)}`, "", own)).toHaveLength(64);
+  });
+});
+
+describe("visit logic", () => {
+  it("continues a visit only within 30 minutes of its latest activity", () => {
+    const visit = { source: "direct", at: DAY1, engaged: false };
+    expect(isContinuingVisit(visit, DAY1 + 29 * MINUTE)).toBe(true);
+    expect(isContinuingVisit(visit, DAY1 + 30 * MINUTE)).toBe(false);
+    expect(isContinuingVisit(null, DAY1)).toBe(false);
+  });
+
+  it("starts the first visit ever on day 1", () => {
+    expect(startVisitState(null, DAY1)).toEqual({
+      state: { first: DAY1, last: DAY1, days: 1, day: "2026-01-10", n: {} },
+      sincePrevious: 0,
+      returned: false,
+      sinceFirst: 0,
+    });
+  });
+
+  it("rounds minutes since the previous visit up", () => {
+    const { state } = startVisitState(null, DAY1);
+    expect(startVisitState(state, DAY1 + 31 * MINUTE + 1).sincePrevious).toBe(32);
+    expect(startVisitState(state, DAY1 + 40 * MINUTE).sincePrevious).toBe(40);
+  });
+
+  it("counts days and returns once per new UTC day", () => {
+    const first = startVisitState(null, DAY1).state;
+    const sameDay = startVisitState(first, DAY1 + 2 * HOUR);
+    expect(sameDay.returned).toBe(false);
+    expect(sameDay.state.days).toBe(1);
+
+    const nextDay = startVisitState(sameDay.state, DAY1 + 30 * HOUR + 59 * MINUTE);
+    expect(nextDay.returned).toBe(true);
+    expect(nextDay.state.days).toBe(2);
+    expect(nextDay.state.day).toBe("2026-01-11");
+    expect(nextDay.sinceFirst).toBe(30);
+
+    const laterThatDay = startVisitState(nextDay.state, DAY1 + 33 * HOUR);
+    expect(laterThatDay.returned).toBe(false);
+    expect(laterThatDay.state.days).toBe(2);
+  });
+
+  it("counts snippet_created only, capping nth at 10", () => {
+    let state: BrowserState = startVisitState(null, DAY1).state;
+    expect(countEvent(state, "snippet_copied")).toEqual({ state, nth: 0 });
+    const nths: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      const counted = countEvent(state, "snippet_created");
+      state = counted.state;
+      nths.push(counted.nth);
+    }
+    expect(nths).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10]);
+    expect(state.n.snippet_created).toBe(12);
+  });
+});
+
+describe("browser runtime", () => {
+  const sent: TelemetryPayload[] = [];
+
+  async function load() {
+    vi.resetModules();
+    return import("@/lib/telemetry");
+  }
+
+  beforeEach(() => {
+    sent.length = 0;
+    localStorage.clear();
+    sessionStorage.clear();
+    document.documentElement.lang = "es";
+    vi.useFakeTimers({ now: DAY1, toFake: ["Date", "setTimeout", "clearTimeout"] });
+    Object.defineProperty(navigator, "sendBeacon", {
+      configurable: true,
+      value: (_url: string, body: string) => {
+        sent.push(JSON.parse(body));
+        return true;
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("sends visit once per page and keeps the visit across pages", async () => {
+    let telemetry = await load();
+    telemetry.startTelemetry();
+    telemetry.startTelemetry();
+    expect(sent).toEqual([{ e: "visit", s: "direct", l: "es", day: 1, prev: 0 }]);
+
+    // Next page 10 minutes later in the same tab: same visit.
+    vi.setSystemTime(DAY1 + 10 * MINUTE);
+    telemetry = await load();
+    telemetry.startTelemetry();
+    expect(sent.filter((p) => p.e === "visit")).toHaveLength(1);
+
+    // A page after 30 idle minutes starts a new visit.
+    vi.setSystemTime(DAY1 + 41 * MINUTE);
+    telemetry = await load();
+    telemetry.startTelemetry();
+    expect(sent.at(-1)).toEqual({ e: "visit", s: "direct", l: "es", day: 1, prev: 41 });
+  });
+
+  it("sends returned on a new day and nth with product events", async () => {
+    let telemetry = await load();
+    telemetry.startTelemetry();
+    vi.setSystemTime(DAY1 + 25 * HOUR);
+    sessionStorage.clear();
+    telemetry = await load();
+    telemetry.track("snippet_created", { detail: "TypeScript" });
+    telemetry.track("snippet_created", { detail: "go" });
+
+    expect(sent.slice(1)).toEqual([
+      { e: "visit", s: "direct", l: "es", day: 2, prev: 25 * 60 },
+      { e: "returned", s: "direct", l: "es", day: 2, first: 25 },
+      { e: "snippet_created", s: "direct", l: "es", day: 2, x: "typescript", n: 1 },
+      { e: "snippet_created", s: "direct", l: "es", day: 2, x: "go", n: 2 },
+    ]);
+  });
+
+  it("sends once-per-visit events once", async () => {
+    const telemetry = await load();
+    telemetry.track("app_opened", { detail: "guest", oncePerVisit: true });
+    telemetry.track("app_opened", { detail: "member", oncePerVisit: true });
+    expect(sent.filter((p) => p.e === "app_opened")).toEqual([
+      { e: "app_opened", s: "direct", l: "es", day: 1, x: "guest" },
+    ]);
+  });
+
+  it("still sends with day 0 when storage is blocked", async () => {
+    const blocked = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    const telemetry = await load();
+    expect(() => telemetry.startTelemetry()).not.toThrow();
+    expect(sent[0]).toMatchObject({ e: "visit", day: 0, prev: 0 });
+    blocked.mockRestore();
+    vi.restoreAllMocks();
+  });
+});

@@ -3,6 +3,7 @@ import GitHub from "@auth/core/providers/github";
 import { D1Adapter } from "@auth/d1-adapter";
 import type { AccountUser } from "@/lib/types";
 import { backendEnv } from "./env";
+import { recordTelemetry } from "./telemetry";
 
 export function sessionCookieName(url: string): string {
   return new URL(url).protocol === "https:"
@@ -71,7 +72,8 @@ function adapter(db: D1Database) {
   };
 }
 
-export function authConfig(env: CloudflareEnv, url: string): AuthConfig {
+export function authConfig(env: CloudflareEnv, request: Request): AuthConfig {
+  const url = request.url;
   const secure = new URL(url).protocol === "https:";
   return {
     adapter: adapter(env.DB),
@@ -100,6 +102,14 @@ export function authConfig(env: CloudflareEnv, url: string): AuthConfig {
         return { ...session, user: { ...session.user, id: user.id } };
       },
     },
+    events: {
+      // Auth.js knows for sure whether the account is new; the browser doesn't.
+      signIn({ account, isNewUser }) {
+        recordTelemetry(request, isNewUser ? "signup" : "signin", {
+          detail: account?.provider ?? "",
+        });
+      },
+    },
   };
 }
 
@@ -120,16 +130,13 @@ export async function handleAuth(request: Request): Promise<Response> {
       { status: 403 },
     );
   }
-  const response = await Auth(request, authConfig(env, request.url));
+  const response = await Auth(request, authConfig(env, request));
   response.headers.set("cache-control", "private, no-store");
   return response;
 }
 
-/** A single indexed join; cookie tokens are hashed before looking them up. */
-export async function readSessionUser(
-  request: Request,
-  db: D1Database,
-): Promise<AccountUser | null> {
+/** The session cookie's token, without checking it against the database. */
+export function readSessionToken(request: Request): string | null {
   const name = sessionCookieName(request.url);
   const cookie = request.headers
     .get("cookie")
@@ -143,7 +150,16 @@ export async function readSessionUser(
   } catch {
     return null;
   }
-  if (!token || token.length > 512) return null;
+  return token && token.length <= 512 ? token : null;
+}
+
+/** A single indexed join; cookie tokens are hashed before looking them up. */
+export async function readSessionUser(
+  request: Request,
+  db: D1Database,
+): Promise<AccountUser | null> {
+  const token = readSessionToken(request);
+  if (!token) return null;
   return db
     .prepare(
       `SELECT u.id, u.name, u.email, u.image AS imageUrl
