@@ -92,7 +92,7 @@
     "miniflare": "4.20260708.1",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "vite": "^8.2.0",
+    "vite": "^8.3.7",
     "vitest": "^4.1.2",
     "wrangler": "^4.110.0"
   }
