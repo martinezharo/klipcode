@@ -13,7 +13,7 @@
  */
 
 /** Events every app sends about visits. */
-export const VISIT_EVENTS = ["visit", "returned", "engaged", "leave"] as const;
+export const VISIT_EVENTS = ["visit", "returned", "engaged", "session", "leave"] as const;
 
 /** KlipCode's product events. `signup`/`signin` are written by the server only. */
 export const PRODUCT_EVENTS = [
@@ -56,6 +56,8 @@ const STATE_KEY = "klipcode.telemetry";
 const VISIT_KEY = "klipcode.telemetry.visit";
 export const VISIT_IDLE_MS = 30 * 60_000;
 const ENGAGED_AFTER_MS = 30_000;
+/** Visible time over the whole visit; what the dashboard counts as a session. */
+const SESSION_AFTER_MS = 60_000;
 /** Activity refreshes the visit at most this often. */
 const ACTIVITY_THROTTLE_MS = 60_000;
 /** Core events that report how many of them this browser has sent. */
@@ -86,6 +88,12 @@ export interface VisitState {
   /** Latest activity (ms); decides whether the next page starts a new visit. */
   at: number;
   engaged: boolean;
+  /** The `session` event was sent. */
+  session?: boolean;
+  /** Somebody clicked, tapped, typed or scrolled by hand. */
+  acted?: boolean;
+  /** Visible time (ms) on the visit's earlier pages and stretches. */
+  seen?: number;
   /** Once-per-visit events already sent. */
   once?: string[];
 }
@@ -327,7 +335,8 @@ function beginVisit(now: number, source: string) {
  * for engagement and reports visible time when the page is hidden.
  */
 export function startTelemetry() {
-  if (started || typeof window === "undefined") return;
+  // Automated browsers are not visitors.
+  if (started || typeof window === "undefined" || navigator.webdriver) return;
   started = true;
   try {
     const now = Date.now();
@@ -352,8 +361,11 @@ function watchPage() {
   let earlierVisibleMs = 0;
   let interacted = false;
   let engagedTimer: ReturnType<typeof setTimeout> | undefined;
+  let sessionTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const visibleMs = () => earlierVisibleMs + (visibleSince ? Date.now() - visibleSince : 0);
+  const stretchMs = () => (visibleSince ? Date.now() - visibleSince : 0);
+  const visibleMs = () => earlierVisibleMs + stretchMs();
+  const visitMs = () => (visit?.seen ?? 0) + stretchMs();
 
   const checkEngaged = () => {
     if (!visit || visit.engaged || !interacted || visibleMs() < ENGAGED_AFTER_MS) return;
@@ -361,19 +373,31 @@ function watchPage() {
     send(payload("engaged"));
   };
 
-  const scheduleEngaged = () => {
+  const checkSession = () => {
+    if (!visit || visit.session || !visit.acted || visitMs() < SESSION_AFTER_MS) return;
+    saveVisit({ ...visit, session: true });
+    send(payload("session"));
+  };
+
+  const stopTimers = () => {
     clearTimeout(engagedTimer);
-    if (!visibleSince || visit?.engaged) return;
-    engagedTimer = setTimeout(guard(checkEngaged), Math.max(0, ENGAGED_AFTER_MS - visibleMs()));
+    clearTimeout(sessionTimer);
+  };
+
+  const scheduleStays = () => {
+    stopTimers();
+    if (!visibleSince) return;
+    if (!visit?.engaged) engagedTimer = setTimeout(guard(checkEngaged), Math.max(0, ENGAGED_AFTER_MS - visibleMs()));
+    if (!visit?.session) sessionTimer = setTimeout(guard(checkSession), Math.max(0, SESSION_AFTER_MS - visitMs()));
   };
 
   /** Report the current visible stretch, up to `end`, as a `leave`. */
   const endStretch = (end: number) => {
-    const stretchMs = Math.max(0, end - visibleSince);
-    earlierVisibleMs += stretchMs;
+    const lasted = Math.max(0, end - visibleSince);
+    earlierVisibleMs += lasted;
     visibleSince = 0;
-    clearTimeout(engagedTimer);
-    send(payload("leave", { sec: Math.round(stretchMs / 1000) }));
+    stopTimers();
+    send(payload("leave", { sec: Math.round(lasted / 1000) }));
   };
 
   /**
@@ -388,7 +412,7 @@ function watchPage() {
     enter();
     if (visible) {
       visibleSince = now;
-      scheduleEngaged();
+      scheduleStays();
     }
   };
 
@@ -423,7 +447,9 @@ function watchPage() {
     renewIdleVisit(now);
     interacted = true;
     touchVisit(now);
+    if (visit && !visit.acted) saveVisit({ ...visit, acted: true });
     checkEngaged();
+    checkSession();
   };
 
   const onHidden = () => {
@@ -433,6 +459,7 @@ function watchPage() {
     // time ends with its latest activity.
     if (!isContinuingVisit(visit, now)) return endStretch(Math.max(visibleSince, visit?.at ?? 0));
     touchVisit(now, true);
+    if (visit) saveVisit({ ...visit, seen: visitMs() });
     endStretch(now);
   };
 
@@ -441,7 +468,7 @@ function watchPage() {
     const now = Date.now();
     renewIdleVisit(now);
     visibleSince = now;
-    scheduleEngaged();
+    scheduleStays();
   };
 
   // A page restored from the back/forward cache picks up where the tab's other
@@ -459,10 +486,11 @@ function watchPage() {
     guard(() => (document.visibilityState === "visible" ? onVisible() : onHidden())),
   );
   window.addEventListener("pagehide", guard(onHidden));
-  for (const type of ["pointerdown", "keydown", "scroll", "touchstart"]) {
+  // Not `scroll`: it also fires when a script or the browser moves the page.
+  for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) {
     window.addEventListener(type, guard(onActivity), { passive: true, capture: true });
   }
-  scheduleEngaged();
+  scheduleStays();
 }
 
 /** Run a listener without letting a telemetry failure reach the page. */
