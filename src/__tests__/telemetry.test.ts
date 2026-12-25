@@ -190,6 +190,25 @@ describe("browser runtime", () => {
     ]);
   });
 
+  it("sends session once, after a visible minute of the visit with an interaction", async () => {
+    const telemetry = await load();
+    telemetry.startTelemetry();
+    vi.advanceTimersByTime(40_000);
+    window.dispatchEvent(new Event("scroll"));
+    expect(sent.map((p) => p.e)).toEqual(["visit"]);
+    window.dispatchEvent(new Event("pointerdown"));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(sent.map((p) => p.e)).toEqual(["visit", "engaged", "leave"]);
+
+    // Another stretch of the same visit adds up; hidden time does not.
+    vi.advanceTimersByTime(5 * MINUTE);
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    vi.advanceTimersByTime(19_000);
+    expect(sent.some((p) => p.e === "session")).toBe(false);
+    vi.advanceTimersByTime(60_000);
+    expect(sent.filter((p) => p.e === "session")).toEqual([{ e: "session", s: "direct", l: "es", day: 1 }]);
+  });
+
   it("sends once-per-visit events once", async () => {
     const telemetry = await load();
     telemetry.track("app_opened", { detail: "guest", oncePerVisit: true });
@@ -204,13 +223,13 @@ describe("browser runtime", () => {
     telemetry.startTelemetry();
     vi.setSystemTime(DAY1 + 5 * MINUTE);
     window.dispatchEvent(new Event("pointerdown"));
-    expect(sent.map((p) => p.e)).toEqual(["visit", "engaged"]);
+    expect(sent.map((p) => p.e)).toEqual(["visit", "engaged", "session"]);
 
     // Visible but untouched for 30 minutes: the next activity is a new visit,
     // and the old one reports its visible time up to its latest activity.
     vi.setSystemTime(DAY1 + 36 * MINUTE);
     window.dispatchEvent(new Event("pointerdown"));
-    expect(sent.slice(2)).toEqual([
+    expect(sent.slice(3)).toEqual([
       { e: "leave", s: "direct", l: "es", day: 1, sec: 5 * 60 },
       { e: "visit", s: "direct", l: "es", day: 1, prev: 36 },
     ]);
